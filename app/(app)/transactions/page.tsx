@@ -12,6 +12,8 @@ type Tx = {
   description: string | null;
   account_id: string;
   category_id: string | null;
+  installment_number: number | null;
+  installment_total: number | null;
 };
 
 type Account = { id: string; name: string; type: string };
