@@ -6,10 +6,17 @@ Telegram aponta para o domínio do app. Não precisa de Vercel nem Supabase.
 ## 1. Criar o banco (Postgres)
 1. No projeto do EasyPanel → **+ Service → Postgres**.
 2. Nome do serviço: `financas_db`. Defina uma senha.
-3. Depois de criar, anote a **connection string interna**, algo como:
-   `postgres://postgres:SENHA@financas_db:5432/postgres`
-4. Rode o schema uma vez: na aba do Postgres (console SQL) cole o conteúdo de
-   [db/schema.sql](db/schema.sql) e execute. (Ou `psql "$DATABASE_URL" -f db/schema.sql`.)
+3. Anote duas connection strings:
+   - **interna** (para o app, dentro do EasyPanel): `postgres://postgres:SENHA@financas_db:5432/postgres`
+   - **externa** (host/porta públicos do EasyPanel, para você rodar o `db:push` do seu PC).
+4. **Criar as tabelas com Prisma (sem SQL na mão):** no seu computador, coloque a
+   connection string **externa** em `DATABASE_URL` no `.env.local` e rode:
+   ```
+   npm install
+   npm run db:push
+   ```
+   O Prisma cria todas as tabelas a partir de [prisma/schema.prisma](prisma/schema.prisma).
+   - Se o Postgres externo exigir SSL, acrescente `?sslmode=require` no fim da `DATABASE_URL`.
 
 ## 2. Criar o app (a partir do GitHub)
 1. **+ Service → App** → conecte o repositório GitHub privado deste projeto.

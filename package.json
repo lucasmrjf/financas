@@ -7,7 +7,9 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "setwebhook": "node scripts/set-webhook.mjs"
+    "setwebhook": "node scripts/set-webhook.mjs",
+    "db:push": "node scripts/prisma.mjs db push",
+    "db:studio": "node scripts/prisma.mjs studio"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.69.0",
@@ -28,6 +30,7 @@
     "@types/react-dom": "^19",
     "eslint": "^9",
     "eslint-config-next": "16.2.6",
+    "prisma": "^6.1.0",
     "tailwindcss": "^4",
     "typescript": "^5"
   }
