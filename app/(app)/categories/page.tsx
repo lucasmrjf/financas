@@ -1,58 +1,131 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { supabase } from "@/lib/supabase";
-import { getFamilyId } from "@/lib/family";
-
-type Category = { id: string; name: string; kind: string };
+import { api, type ApiCategory } from "@/lib/api";
+import {
+  Card, Button, IconButton, Input, SegmentedControl,
+  Spinner, EmptyState, ConfirmDialog, cn,
+} from "@/components/ui";
+import { PlusIcon, TrashIcon, TagIcon } from "@/components/icons";
 
 export default function CategoriesPage() {
-  const [items, setItems] = useState<Category[]>([]);
+  const [items, setItems] = useState<ApiCategory[]>([]);
+  const [loading, setLoading] = useState(true);
   const [name, setName] = useState("");
   const [kind, setKind] = useState<"expense" | "income">("expense");
+  const [adding, setAdding] = useState(false);
+  const [deleteId, setDeleteId] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   async function load() {
-    const { data } = await supabase.from("categories").select("*").order("name");
-    setItems(data ?? []);
+    setItems(await api.categories.list());
+    setLoading(false);
   }
-  useEffect(() => { load(); }, []);
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    load();
+  }, []);
 
   async function add() {
     if (!name.trim()) return;
-    const fid = await getFamilyId();
-    if (!fid) return;
-    await supabase.from("categories").insert({ family_id: fid, name, kind });
-    setName("");
-    load();
+    setAdding(true);
+    try {
+      await api.categories.create({ name: name.trim(), kind });
+      setName("");
+      load();
+    } finally {
+      setAdding(false);
+    }
   }
 
-  async function remove(id: string) {
-    await supabase.from("categories").delete().eq("id", id);
-    load();
+  async function confirmDelete() {
+    if (!deleteId) return;
+    setDeleting(true);
+    try {
+      await api.categories.remove(deleteId);
+    } finally {
+      setDeleting(false);
+      setDeleteId(null);
+      load();
+    }
+  }
+
+  const expenses = items.filter((c) => c.kind === "expense");
+  const incomes = items.filter((c) => c.kind === "income");
+
+  function renderGroup(title: string, list: ApiCategory[], tone: "expense" | "income") {
+    if (list.length === 0) return null;
+    return (
+      <div className="space-y-2">
+        <h3 className="text-xs font-medium text-muted px-1">{title}</h3>
+        <ul className="space-y-2">
+          {list.map((c) => (
+            <li key={c.id}>
+              <Card className="flex items-center gap-3 p-3 pl-4">
+                <span className={cn("h-2.5 w-2.5 rounded-full shrink-0", tone === "income" ? "bg-income" : "bg-expense")} />
+                <span className="flex-1 truncate">{c.name}</span>
+                <IconButton label="Excluir categoria" onClick={() => setDeleteId(c.id)} className="text-faint hover:text-expense">
+                  <TrashIcon size={18} />
+                </IconButton>
+              </Card>
+            </li>
+          ))}
+        </ul>
+      </div>
+    );
   }
 
   return (
     <div className="space-y-4">
-      <h2 className="text-xl font-bold">Categorias</h2>
+      <h2 className="text-xl font-bold tracking-tight">Categorias</h2>
 
-      <div className="flex gap-2">
-        <input className="flex-1 p-2 rounded bg-zinc-900 border border-zinc-700" placeholder="Nome" value={name} onChange={(e) => setName(e.target.value)} />
-        <select className="p-2 rounded bg-zinc-900 border border-zinc-700" value={kind} onChange={(e) => setKind(e.target.value as "expense" | "income")}>
-          <option value="expense">Saída</option>
-          <option value="income">Entrada</option>
-        </select>
-        <button onClick={add} className="px-3 rounded bg-white text-black font-semibold">+</button>
-      </div>
+      <Card className="p-4 space-y-3">
+        <SegmentedControl
+          value={kind}
+          onChange={setKind}
+          options={[{ value: "expense", label: "Saída" }, { value: "income", label: "Entrada" }]}
+          className="w-full"
+        />
+        <div className="flex gap-2">
+          <Input
+            placeholder="Nome da categoria"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            onKeyDown={(e) => { if (e.key === "Enter") add(); }}
+          />
+          <Button onClick={add} loading={adding} aria-label="Adicionar categoria" className="px-4 shrink-0">
+            <PlusIcon size={18} />
+          </Button>
+        </div>
+      </Card>
 
-      <ul className="space-y-2">
-        {items.map((c) => (
-          <li key={c.id} className="p-3 rounded bg-zinc-900 flex justify-between">
-            <span>{c.name} <span className="text-xs text-zinc-500">({c.kind === "income" ? "entrada" : "saída"})</span></span>
-            <button onClick={() => remove(c.id)} className="text-xs text-red-400">excluir</button>
-          </li>
-        ))}
-        {items.length === 0 && <p className="text-sm text-zinc-500">Nenhuma categoria ainda.</p>}
-      </ul>
+      {loading ? (
+        <div className="flex justify-center py-16 text-accent"><Spinner size={28} /></div>
+      ) : items.length === 0 ? (
+        <Card>
+          <EmptyState
+            icon={<TagIcon size={32} />}
+            title="Nenhuma categoria ainda"
+            hint="Crie categorias para classificar entradas e saídas."
+          />
+        </Card>
+      ) : (
+        <div className="space-y-5">
+          {renderGroup("Saídas", expenses, "expense")}
+          {renderGroup("Entradas", incomes, "income")}
+        </div>
+      )}
+
+      <ConfirmDialog
+        open={deleteId !== null}
+        title="Excluir categoria?"
+        description="As transações ligadas a ela ficarão sem categoria."
+        confirmLabel="Excluir"
+        danger
+        loading={deleting}
+        onConfirm={confirmDelete}
+        onClose={() => setDeleteId(null)}
+      />
     </div>
   );
 }

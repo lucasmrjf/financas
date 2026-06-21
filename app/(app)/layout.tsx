@@ -1,82 +1,46 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useRouter, usePathname } from "next/navigation";
-import Link from "next/link";
-import { supabase } from "@/lib/supabase";
+import { useRouter } from "next/navigation";
+import { api } from "@/lib/api";
+import { BottomNav } from "@/components/BottomNav";
+import { Spinner, IconButton } from "@/components/ui";
+import { LogOutIcon } from "@/components/icons";
 
 export default function AppLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter();
-  const pathname = usePathname();
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
-    (async () => {
-      const { data } = await supabase.auth.getUser();
-      if (!data.user) {
-        router.replace("/login");
-        return;
-      }
-
-      const { data: mem } = await supabase
-        .from("family_members")
-        .select("family_id")
-        .eq("user_id", data.user.id)
-        .maybeSingle();
-
-      if (!mem) {
-        const { data: fam, error } = await supabase
-          .from("families")
-          .insert({ name: "Minha família" })
-          .select("id")
-          .single();
-        if (!error && fam) {
-          await supabase.from("family_members").insert({
-            family_id: fam.id,
-            user_id: data.user.id,
-            role: "owner",
-          });
-        }
-      }
-
-      setReady(true);
-    })();
+    api.auth
+      .me()
+      .then(() => setReady(true))
+      .catch(() => router.replace("/login"));
   }, [router]);
 
   async function logout() {
-    await supabase.auth.signOut();
+    await api.auth.logout().catch(() => {});
     router.replace("/login");
   }
 
-  if (!ready) return <div className="min-h-screen bg-black text-white p-6">Carregando...</div>;
-
-  const tabs = [
-    { href: "/", label: "Início" },
-    { href: "/transactions", label: "Transações" },
-    { href: "/accounts", label: "Contas" },
-    { href: "/categories", label: "Categorias" },
-  ];
+  if (!ready) {
+    return (
+      <div className="min-h-dvh flex items-center justify-center text-accent">
+        <Spinner size={28} />
+      </div>
+    );
+  }
 
   return (
-    <div className="min-h-screen bg-black text-white flex flex-col">
-      <header className="flex items-center justify-between p-4 border-b border-zinc-800">
-        <h1 className="font-bold">Finanças</h1>
-        <button onClick={logout} className="text-sm text-zinc-400">Sair</button>
+    <div className="min-h-dvh flex flex-col">
+      <header className="sticky top-0 z-30 flex items-center justify-between h-14 px-4 bg-bg/90 backdrop-blur border-b border-border">
+        <h1 className="font-bold tracking-tight">Finanças</h1>
+        <IconButton label="Sair" onClick={logout} className="-mr-2">
+          <LogOutIcon size={20} />
+        </IconButton>
       </header>
-      <main className="flex-1 p-4 pb-24">{children}</main>
-      <nav className="fixed bottom-0 left-0 right-0 bg-zinc-950 border-t border-zinc-800 flex">
-        {tabs.map((t) => (
-          <Link
-            key={t.href}
-            href={t.href}
-            className={`flex-1 text-center py-3 text-sm ${
-              pathname === t.href ? "text-white font-semibold" : "text-zinc-500"
-            }`}
-          >
-            {t.label}
-          </Link>
-        ))}
-      </nav>
+      <main className="flex-1 w-full max-w-md mx-auto p-4 pb-28">{children}</main>
+      <BottomNav />
     </div>
   );
 }

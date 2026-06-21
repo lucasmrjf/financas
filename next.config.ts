@@ -1,7 +1,8 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
+  // Build enxuto p/ Docker (EasyPanel): gera .next/standalone
+  output: "standalone",
 };
 
 export default nextConfig;
