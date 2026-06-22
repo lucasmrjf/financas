@@ -31,10 +31,14 @@ export async function runAgent(opts: {
 
   // Contexto de contas/categorias para o agente resolver nomes com precisão.
   const [accs, cats] = await Promise.all([listAccounts(familyId), listCategories(familyId)]);
-  const accList = accs.map((a) => a.name).join(", ") || "(nenhuma cadastrada)";
-  const catList =
-    cats.map((c) => `${c.name} (${c.kind === "income" ? "entrada" : "saída"})`).join(", ") ||
-    "(nenhuma cadastrada)";
+  // Nomes entre aspas e separados por "; " para o modelo não confundir um nome
+  // que contenha "e", "&", "/" ou vírgula (ex.: "Lucas & Sara") com vários nomes.
+  const accList = accs.length
+    ? accs.map((a) => `"${a.name}"`).join("; ")
+    : "(nenhuma cadastrada)";
+  const catList = cats.length
+    ? cats.map((c) => `"${c.name}" (${c.kind === "income" ? "entrada" : "saída"})`).join("; ")
+    : "(nenhuma cadastrada)";
 
   const system = `Você é o assistente financeiro pessoal do usuário, operando por Telegram, em português do Brasil.
 Hoje é ${todayInSaoPaulo()} (fuso America/Sao_Paulo).
@@ -44,6 +48,8 @@ Regras:
 - Datas sempre em YYYY-MM-DD. Converta "hoje", "ontem", "anteontem" a partir da data de hoje.
 - Valores em reais (BRL): "50", "R$ 50" e "50 reais" significam 50.00.
 - Autonomia: quando o pedido estiver claro (ex.: "gastei 50 no mercado"), execute direto. Só pergunte quando faltar um dado essencial ou houver ambiguidade real (ex.: existem várias contas e o usuário não disse qual).
+- Os nomes de contas e categorias abaixo estão entre aspas e são literais: cada item é UM nome único, mesmo que contenha "e", "&", "/" ou vírgulas. Nunca divida um nome em vários nem invente contas que não estão na lista.
+- Se existe só UMA conta cadastrada, use-a sem perguntar.
 - Se uma categoria citada não existir, crie-a com create_category e prossiga.
 - Nunca invente saldos ou valores: consulte com as ferramentas (get_summary, list_transactions, list_accounts).
 - Respostas curtas e diretas, confirmando o que foi feito. Ex.: "✅ Lancei R$ 50,00 em Mercado (conta Nubank), hoje."
