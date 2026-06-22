@@ -57,12 +57,16 @@ export const toolDefinitions = [
       type: "object",
       properties: {
         kind: { type: "string", enum: ["expense", "income"] },
-        amount: { type: "number", description: "Valor positivo." },
+        amount: {
+          type: "number",
+          description:
+            "Valor TOTAL da compra (positivo). Em compras parceladas é o valor total, NÃO o da parcela — o sistema divide automaticamente. Ex.: 'TV de 1800 em 10x' → amount=1800, installments=10.",
+        },
         date: { type: "string", description: "Data YYYY-MM-DD. Padrão: hoje." },
         account: { type: "string", description: "Nome da conta." },
         category: { type: "string", description: "Nome da categoria (opcional)." },
         description: { type: "string" },
-        installments: { type: "number", description: "Nº de parcelas mensais. Padrão 1." },
+        installments: { type: "number", description: "Nº de parcelas mensais. Padrão 1 (à vista)." },
       },
       required: ["kind", "amount"],
     },
@@ -196,7 +200,14 @@ export async function runTool(name: string, rawInput: unknown, ctx: ToolContext)
         kind, amount, date, account_id: account.id, category_id: categoryId,
         description: (input.description as string) || null, installments,
       });
-      return { ok: true, created: { kind, amount, date, account: account.name, installments: r.count } };
+      return {
+        ok: true,
+        created: {
+          kind, date, account: account.name, installments: r.count,
+          total_amount: amount,
+          per_installment: r.count > 1 ? Math.round((amount / r.count) * 100) / 100 : amount,
+        },
+      };
     }
 
     case "list_transactions": {

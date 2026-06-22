@@ -167,16 +167,23 @@ export async function createTransaction(
     );
     return { count: 1 };
   }
+  // `amount` é o valor TOTAL da compra; dividimos igualmente entre as n parcelas.
+  // Trabalhamos em centavos e distribuímos a sobra nas primeiras parcelas para a
+  // soma das parcelas bater exatamente com o total (ex.: 100 em 3x = 33,34 + 33,33 + 33,33).
+  const totalCents = Math.round(t.amount * 100);
+  const baseCents = Math.floor(totalCents / n);
+  const extraCents = totalCents - baseCents * n;
   const group = crypto.randomUUID();
   const dates = installmentDates(t.date, n);
   const client = await getPool().connect();
   try {
     await client.query("begin");
     for (let i = 0; i < dates.length; i++) {
+      const amount = (baseCents + (i < extraCents ? 1 : 0)) / 100;
       await client.query(
         `insert into transactions (family_id, account_id, category_id, kind, amount, date, description, installment_group, installment_number, installment_total)
          values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
-        [familyId, t.account_id, t.category_id, t.kind, t.amount, dates[i], t.description, group, i + 1, n],
+        [familyId, t.account_id, t.category_id, t.kind, amount, dates[i], t.description, group, i + 1, n],
       );
     }
     await client.query("commit");

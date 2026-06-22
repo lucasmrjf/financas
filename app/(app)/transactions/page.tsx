@@ -238,6 +238,11 @@ export default function TransactionsPage() {
         {!editingId && (
           <Field label="Parcelas" htmlFor="tx-inst">
             <Input id="tx-inst" type="number" inputMode="numeric" min="1" placeholder="1 = à vista" value={installments} onChange={(e) => setInstallments(e.target.value)} />
+            {Number(installments) > 1 && Number(amount) > 0 && (
+              <p className="mt-1 text-xs text-faint">
+                Valor é o total — {installments}x de aprox. R$ {(Number(amount) / Number(installments)).toFixed(2).replace(".", ",")}
+              </p>
+            )}
           </Field>
         )}
       </Sheet>
