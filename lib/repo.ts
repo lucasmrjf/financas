@@ -264,7 +264,7 @@ export async function createLinkCode(familyId: string): Promise<string> {
   return code;
 }
 
-export async function loadAgentHistory(familyId: string, limit = 20) {
+export async function loadAgentHistory(familyId: string, limit = 8) {
   const rows = await query<{ role: string; content: string }>(
     "select role, content from agent_messages where family_id = $1 order by created_at desc limit $2",
     [familyId, limit],

@@ -145,6 +145,31 @@ function openAITools() {
   }));
 }
 
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * POST no Groq com 1 retry automático em caso de 429 (limite de tokens/min do
+ * plano grátis). Respeita o header Retry-After quando presente (limitado a 8s
+ * para não estourar o tempo do webhook do Telegram).
+ */
+async function groqChat(body: unknown): Promise<Response> {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const res = await fetch(GROQ_URL, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${process.env.GROQ_API_KEY}`,
+      },
+      body: JSON.stringify(body),
+    });
+    if (res.status !== 429 || attempt === 1) return res;
+    const retryAfter = Number(res.headers.get("retry-after")) || 4;
+    await sleep(Math.min(retryAfter, 8) * 1000);
+  }
+  // Inalcançável (o loop sempre retorna), mas o TS exige um retorno.
+  return fetch(GROQ_URL, { method: "POST" });
+}
+
 async function runGroq(opts: {
   system: string;
   history: ChatMessage[];
@@ -161,22 +186,18 @@ async function runGroq(opts: {
   ];
 
   for (let i = 0; i < MAX_ITERATIONS; i++) {
-    const res = await fetch(GROQ_URL, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${process.env.GROQ_API_KEY}`,
-      },
-      body: JSON.stringify({
-        model: GROQ_MODEL,
-        messages,
-        tools,
-        tool_choice: "auto",
-        temperature: 0.2,
-        max_tokens: 1024,
-      }),
+    const res = await groqChat({
+      model: GROQ_MODEL,
+      messages,
+      tools,
+      tool_choice: "auto",
+      temperature: 0.2,
+      max_tokens: 1024,
     });
 
+    if (res.status === 429) {
+      return "⏳ Muitas mensagens em sequência (limite do plano grátis). Espera uns 30 segundos e manda de novo.";
+    }
     if (!res.ok) {
       const detail = (await res.text().catch(() => "")).slice(0, 200);
       return `⚠️ Erro no provedor (Groq ${res.status}). ${detail}`;
