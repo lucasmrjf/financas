@@ -34,7 +34,19 @@ export type ApiTransaction = {
   category_id: string | null;
   installment_number: number | null;
   installment_total: number | null;
+  /** "YYYY-MM-DD HH:MM" no fuso de São Paulo. */
+  created_at: string;
 };
+export type ApiBudget = { category_id: string; category_name: string; monthly_limit: number };
+export type ApiBudgetStatus = {
+  category_id: string;
+  category: string;
+  limit: number;
+  spent: number;
+  pct: number;
+  status: "ok" | "warning" | "over";
+};
+export type ApiFamilyMember = { user_id: string; email: string; role: string; created_at: string };
 
 export const api = {
   auth: {
@@ -74,6 +86,18 @@ export const api = {
         "GET",
         "/api/dashboard",
       ),
+  },
+  budgets: {
+    list: () => req<{ budgets: ApiBudget[]; statuses: ApiBudgetStatus[] }>("GET", "/api/budgets"),
+    set: (categoryId: string, monthlyLimit: number) =>
+      req("PUT", "/api/budgets", { category_id: categoryId, monthly_limit: monthlyLimit }),
+    remove: (categoryId: string) =>
+      req("PUT", "/api/budgets", { category_id: categoryId, monthly_limit: 0 }),
+  },
+  family: {
+    members: () => req<{ members: ApiFamilyMember[] }>("GET", "/api/family/members").then((r) => r.members),
+    addMember: (email: string, password: string) =>
+      req("POST", "/api/family/members", { email, password }),
   },
   telegramLink: () => req<{ code: string }>("POST", "/api/telegram-link").then((r) => r.code),
 };

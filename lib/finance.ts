@@ -13,11 +13,18 @@ export type FinTx = {
   category_id?: string | null;
 };
 
-/** Datas das parcelas (mensais) a partir de uma data inicial "YYYY-MM-DD". */
+/**
+ * Datas das parcelas (mensais) a partir de uma data inicial "YYYY-MM-DD".
+ * O dia é limitado ao último dia de cada mês: compra em 31/jan gera parcela
+ * em 28/fev (e não "3/mar" por estouro do Date).
+ */
 export function installmentDates(dateStr: string, n: number): string[] {
   const [y, m, d] = dateStr.split("-").map(Number);
   const count = Math.max(1, n || 1);
-  return Array.from({ length: count }, (_, i) => ymdLocal(new Date(y, m - 1 + i, d)));
+  return Array.from({ length: count }, (_, i) => {
+    const lastDay = new Date(y, m + i, 0).getDate();
+    return ymdLocal(new Date(y, m - 1 + i, Math.min(d, lastDay)));
+  });
 }
 
 /** Saldo de uma conta = saldo inicial + entradas − saídas. */

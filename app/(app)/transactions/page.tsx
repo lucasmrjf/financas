@@ -235,6 +235,17 @@ export default function TransactionsPage() {
           <Input id="tx-desc" placeholder="Ex.: mercado, salário…" value={description} onChange={(e) => setDescription(e.target.value)} />
         </Field>
 
+        {editingId && (() => {
+          const created = txs.find((t) => t.id === editingId)?.created_at;
+          if (!created) return null;
+          const [d, h] = created.split(" ");
+          return (
+            <p className="text-[11px] text-faint">
+              Lançada em {formatDateBR(d)} às {h} (horário de Brasília).
+            </p>
+          );
+        })()}
+
         {!editingId && (
           <Field label="Parcelas" htmlFor="tx-inst">
             <Input id="tx-inst" type="number" inputMode="numeric" min="1" placeholder="1 = à vista" value={installments} onChange={(e) => setInstallments(e.target.value)} />

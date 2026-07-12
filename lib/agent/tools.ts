@@ -6,6 +6,7 @@ import {
   findAccountByName, findCategoryByName, listTransactions, createTransaction,
   updateTransaction, deleteTransaction,
 } from "../repo";
+import { checkBudgetAlert, budgetSummaryForAgent, getBudgetStatuses } from "../budgets";
 
 export type ToolContext = { familyId: string };
 
@@ -107,6 +108,13 @@ export const toolDefinitions = [
     input_schema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
   },
   {
+    name: "get_budget_status",
+    description:
+      "Situação dos limites de gasto por categoria no mês atual: limite, gasto, % usado e status " +
+      "(ok / perto do limite / estourado). Use quando o usuário perguntar se está no limite, quanto ainda pode gastar etc.",
+    input_schema: { type: "object", properties: {} },
+  },
+  {
     name: "get_summary",
     description:
       "Resumo de um período: entradas, saídas, gastos por categoria e saldo total atual. Sem datas, usa o mês atual.",
@@ -195,11 +203,30 @@ export async function runTool(name: string, rawInput: unknown, ctx: ToolContext)
       }
 
       const date = (input.date as string) || todayInSaoPaulo();
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+        return { ok: false, error: `Data inválida: "${date}". Use YYYY-MM-DD.` };
+      }
       const installments = Math.max(1, Number(input.installments) || 1);
       const r = await createTransaction(fid, {
         kind, amount, date, account_id: account.id, category_id: categoryId,
         description: (input.description as string) || null, installments,
       });
+
+      // Alerta de limite (Telegram, todos os chats da família) + status para o agente comentar.
+      let budget: unknown;
+      if (kind === "expense" && categoryId) {
+        await checkBudgetAlert(fid, categoryId, r.created);
+        const status = (await getBudgetStatuses(fid)).find((s) => s.category_id === categoryId);
+        if (status) {
+          budget = {
+            monthly_limit: status.limit,
+            spent_this_month: status.spent,
+            percent_used: status.pct,
+            status: status.status === "over" ? "estourado" : status.status === "warning" ? "perto do limite" : "ok",
+          };
+        }
+      }
+
       return {
         ok: true,
         created: {
@@ -207,6 +234,7 @@ export async function runTool(name: string, rawInput: unknown, ctx: ToolContext)
           total_amount: amount,
           per_installment: r.count > 1 ? Math.round((amount / r.count) * 100) / 100 : amount,
         },
+        budget,
       };
     }
 
@@ -257,6 +285,10 @@ export async function runTool(name: string, rawInput: unknown, ctx: ToolContext)
       if (!id) return { ok: false, error: "id é obrigatório." };
       await deleteTransaction(fid, id);
       return { ok: true };
+    }
+
+    case "get_budget_status": {
+      return budgetSummaryForAgent(fid);
     }
 
     case "get_summary": {

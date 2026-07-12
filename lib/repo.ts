@@ -24,7 +24,15 @@ export type Transaction = {
   category_id: string | null;
   installment_number: number | null;
   installment_total: number | null;
+  /** Momento em que o lançamento foi registrado, já no fuso de São Paulo ("YYYY-MM-DD HH:MM"). */
+  created_at: string;
 };
+export type CategoryBudget = {
+  category_id: string;
+  category_name: string;
+  monthly_limit: number;
+};
+export type FamilyMemberInfo = { user_id: string; email: string; role: string; created_at: string };
 
 /* ======================= Usuários / Família ======================= */
 export async function createUser(email: string, passwordHash: string): Promise<{ id: string }> {
@@ -148,7 +156,8 @@ export function listTransactions(familyId: string, range?: { start?: string; end
   if (range?.end) { params.push(range.end); where += ` and date < $${params.length}`; }
   return query<Transaction>(
     `select id, to_char(date,'YYYY-MM-DD') as date, kind, amount::float8 as amount, description,
-            account_id, category_id, installment_number, installment_total
+            account_id, category_id, installment_number, installment_total,
+            to_char(created_at at time zone 'America/Sao_Paulo', 'YYYY-MM-DD HH24:MI') as created_at
      from transactions where ${where} order by date desc, created_at desc`,
     params,
   );
@@ -165,7 +174,7 @@ export async function createTransaction(
        values ($1,$2,$3,$4,$5,$6,$7)`,
       [familyId, t.account_id, t.category_id, t.kind, t.amount, t.date, t.description],
     );
-    return { count: 1 };
+    return { count: 1, created: [{ date: t.date, amount: t.amount }] };
   }
   // `amount` é o valor TOTAL da compra; dividimos igualmente entre as n parcelas.
   // Trabalhamos em centavos e distribuímos a sobra nas primeiras parcelas para a
@@ -175,6 +184,7 @@ export async function createTransaction(
   const extraCents = totalCents - baseCents * n;
   const group = crypto.randomUUID();
   const dates = installmentDates(t.date, n);
+  const created: { date: string; amount: number }[] = [];
   const client = await getPool().connect();
   try {
     await client.query("begin");
@@ -185,6 +195,7 @@ export async function createTransaction(
          values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
         [familyId, t.account_id, t.category_id, t.kind, amount, dates[i], t.description, group, i + 1, n],
       );
+      created.push({ date: dates[i], amount });
     }
     await client.query("commit");
   } catch (e) {
@@ -193,7 +204,7 @@ export async function createTransaction(
   } finally {
     client.release();
   }
-  return { count: n };
+  return { count: n, created };
 }
 
 export function updateTransaction(
@@ -216,6 +227,85 @@ export function updateTransaction(
 
 export function deleteTransaction(familyId: string, id: string) {
   return query("delete from transactions where id=$1 and family_id=$2", [id, familyId]);
+}
+
+/* ======================= Orçamentos por categoria ======================= */
+export function listBudgets(familyId: string) {
+  return query<CategoryBudget>(
+    `select b.category_id, c.name as category_name, b.monthly_limit::float8 as monthly_limit
+     from category_budgets b join categories c on c.id = b.category_id
+     where b.family_id = $1 order by c.name`,
+    [familyId],
+  );
+}
+
+export function upsertBudget(familyId: string, categoryId: string, monthlyLimit: number) {
+  return query(
+    `insert into category_budgets (family_id, category_id, monthly_limit) values ($1,$2,$3)
+     on conflict (category_id) do update set monthly_limit = excluded.monthly_limit`,
+    [familyId, categoryId, monthlyLimit],
+  );
+}
+
+export function deleteBudget(familyId: string, categoryId: string) {
+  return query("delete from category_budgets where family_id=$1 and category_id=$2", [familyId, categoryId]);
+}
+
+/** Total de saídas de uma categoria em [start, end) — usado nos alertas de limite. */
+export async function sumCategoryExpenses(
+  familyId: string,
+  categoryId: string,
+  start: string,
+  end: string,
+): Promise<number> {
+  const row = await one<{ total: number }>(
+    `select coalesce(sum(amount), 0)::float8 as total from transactions
+     where family_id=$1 and category_id=$2 and kind='expense' and date >= $3 and date < $4`,
+    [familyId, categoryId, start, end],
+  );
+  return row?.total ?? 0;
+}
+
+/* ======================= Membros da família ======================= */
+export function listFamilyMembers(familyId: string) {
+  return query<FamilyMemberInfo>(
+    `select m.user_id, u.email, m.role,
+            to_char(m.created_at at time zone 'America/Sao_Paulo', 'YYYY-MM-DD') as created_at
+     from family_members m join users u on u.id = m.user_id
+     where m.family_id = $1 order by m.created_at`,
+    [familyId],
+  );
+}
+
+export async function getMemberRole(familyId: string, userId: string): Promise<string | null> {
+  const row = await one<{ role: string }>(
+    "select role from family_members where family_id=$1 and user_id=$2",
+    [familyId, userId],
+  );
+  return row?.role ?? null;
+}
+
+/** Cria um usuário já vinculado à família (login para outro membro, ex.: mãe). */
+export async function createFamilyMemberUser(
+  familyId: string,
+  email: string,
+  passwordHash: string,
+): Promise<{ id: string }> {
+  const user = await createUser(email, passwordHash);
+  await query("insert into family_members (family_id, user_id, role) values ($1,$2,'member')", [
+    familyId,
+    user.id,
+  ]);
+  return user;
+}
+
+/** Chats do Telegram conectados à família (para alertas proativos). */
+export async function listTelegramChats(familyId: string): Promise<number[]> {
+  const rows = await query<{ telegram_user_id: string }>(
+    "select telegram_user_id from telegram_links where family_id = $1",
+    [familyId],
+  );
+  return rows.map((r) => Number(r.telegram_user_id));
 }
 
 /* ======================= Telegram / Agente ======================= */
