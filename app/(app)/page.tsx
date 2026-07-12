@@ -127,13 +127,9 @@ export default function DashboardPage() {
   }, [preset, refYear, refMonth, allTxs]);
   const expenseDelta = prevExpense && prevExpense > 0 ? ((expense - prevExpense) / prevExpense) * 100 : null;
 
-  // Saldo total REAL de hoje (não muda com o filtro de período).
+  // Saldos por conta consideram só lançamentos até hoje (não muda com o filtro de período).
   const endOfToday = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1);
   const untilTodayTxs = allTxs.filter((t) => parseLocalDate(t.date) < endOfToday);
-  const totalBalance = accounts.reduce((sum, a) => {
-    const net = untilTodayTxs.filter((t) => t.account_id === a.id).reduce((s, t) => s + (t.kind === "income" ? Number(t.amount) : -Number(t.amount)), 0);
-    return sum + Number(a.initial_balance) + net;
-  }, 0);
 
   // Série de evolução por mês do período
   const monthSeries = monthsInRange.map((d) => {
@@ -253,14 +249,6 @@ export default function DashboardPage() {
           })}
         </div>
       )}
-
-      {/* Hero saldo — sempre o saldo real de hoje */}
-      <Card className="p-5">
-        <div className="text-xs text-muted">Saldo total hoje</div>
-        <div className={`mt-1 text-3xl font-bold tnum ${totalBalance >= 0 ? "text-fg" : "text-expense"}`}>
-          {brl(totalBalance)}
-        </div>
-      </Card>
 
       <div className="grid grid-cols-2 gap-3">
         <StatCard label={`Entradas · ${preset === "mes" ? "mês" : "período"}`}><Money value={income} tone="income" /></StatCard>
